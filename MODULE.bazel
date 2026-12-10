@@ -1,0 +1,283 @@
+"""Bazel build for the `vector` binary on x86_64-unknown-linux-gnu.
+
+Mirrors `make build-x86_64-unknown-linux-gnu`: the same Cargo.lock, the
+`target-x86_64-unknown-linux-gnu` feature set and the release profile
+(`--config=release`). See bazel/README.md.
+"""
+
+module(
+    name = "vector",
+    version = "0.61.0",
+)
+
+bazel_dep(name = "bazel_skylib", version = "1.9.2")
+bazel_dep(name = "platforms", version = "1.1.0")
+bazel_dep(name = "rules_cc", version = "0.2.28")
+bazel_dep(name = "rules_rust", version = "0.75.0")
+bazel_dep(name = "toolchains_llvm", version = "1.13.0")
+
+http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+
+# Rust. Keep in step with rust-toolchain.toml.
+
+RUST_VERSION = "1.96.1"
+
+rust = use_extension("@rules_rust//rust:extensions.bzl", "rust")
+rust.toolchain(
+    edition = "2024",
+    versions = [RUST_VERSION],
+)
+use_repo(rust, "rust_toolchains")
+
+register_toolchains("@rust_toolchains//:all")
+
+# crate_universe resolves with this cargo, so pin it to the same version.
+rust_host_tools = use_extension("@rules_rust//rust:extensions.bzl", "rust_host_tools")
+rust_host_tools.host_tools(
+    name = "rust_host_tools_pinned",
+    version = RUST_VERSION,
+)
+use_repo(rust_host_tools, "rust_host_tools_pinned")
+
+# C/C++. The sysroot is Debian bookworm (glibc 2.36), the same release as the
+# image that runs the binary. See bazel/debian_sysroot.bzl. Each package has
+# its pool URL and a content-addressed snapshot.debian.org URL, which stays
+# valid after the next point release.
+debian_sysroot = use_repo_rule("//bazel:debian_sysroot.bzl", "debian_sysroot")
+
+debian_sysroot(
+    name = "sysroot_linux_x86_64",
+    packages = {
+        "libc6_2.36-9+deb12u14@ba4f88f73dbc3ae9055f3c20f4523bfdbaf1ad13ff95e258924f77d20b4fbedf": [
+            "https://deb.debian.org/debian/pool/main/g/glibc/libc6_2.36-9+deb12u14_amd64.deb",
+            "https://snapshot.debian.org/file/c534c6c7f912b61ca26b7cf4082235a0343b8751",
+        ],
+        "libc6-dev_2.36-9+deb12u14@0218fc2befcd784c1b0c6292c0a137ce89fad054efaa579ad083bee0f2c01aae": [
+            "https://deb.debian.org/debian/pool/main/g/glibc/libc6-dev_2.36-9+deb12u14_amd64.deb",
+            "https://snapshot.debian.org/file/d609b4707ac7cb95b042958e54fec4d78596ecfc",
+        ],
+        "libcrypt-dev_4.4.33-2@81ccd29130f75a9e3adabc80e61921abff42f76761e1f792fa2d1bb69af7f52f": [
+            "https://deb.debian.org/debian/pool/main/libx/libxcrypt/libcrypt-dev_4.4.33-2_amd64.deb",
+            "https://snapshot.debian.org/file/44fb82c1ad126c7704f289f4322a48a5cf5667c7",
+        ],
+        "libcrypt1_4.4.33-2@f5f60a5cdfd4e4eaa9438ade5078a57741a7a78d659fcb0c701204f523e8bd29": [
+            "https://deb.debian.org/debian/pool/main/libx/libxcrypt/libcrypt1_4.4.33-2_amd64.deb",
+            "https://snapshot.debian.org/file/980e59db5bf969929b64a5213f114782dceb30c2",
+        ],
+        "libgcc-12-dev_12.2.0-14+deb12u1@d720259380a84f2ffc6fe516eff5cbe9c8a005138e8d6a5748747ba4b3404a82": [
+            "https://deb.debian.org/debian/pool/main/g/gcc-12/libgcc-12-dev_12.2.0-14+deb12u1_amd64.deb",
+            "https://snapshot.debian.org/file/16fa57637c4dca6a640b7bba85eb3d9e89d76c1d",
+        ],
+        "libgcc-s1_12.2.0-14+deb12u1@3016e62cb4b7cd8038822870601f5ed131befe942774d0f745622cc77d8a88f7": [
+            "https://deb.debian.org/debian/pool/main/g/gcc-12/libgcc-s1_12.2.0-14+deb12u1_amd64.deb",
+            "https://snapshot.debian.org/file/c72798568b9086ecacf3d46e420c6d90b78ce50d",
+        ],
+        "linux-libc-dev_6.1.176-1@8bb258735b9dffbb111da778ebdd024750878e435ffd9dfcadcb6762ede6b4cf": [
+            "https://deb.debian.org/debian/pool/main/l/linux/linux-libc-dev_6.1.176-1_amd64.deb",
+            "https://snapshot.debian.org/file/c3fd80759d1d4960ded82b89e02c433664d72959",
+        ],
+    },
+)
+
+llvm = use_extension("@toolchains_llvm//toolchain/extensions:llvm.bzl", "llvm")
+llvm.toolchain(
+    name = "llvm_toolchain",
+    llvm_version = "20.1.2",
+    # The Makefile builds C dependencies with `CFLAGS=-g0 -O3`. The stock
+    # toolchain uses -O2, and cc-rs puts CFLAGS last, so -O2 would win.
+    opt_compile_flags = {
+        "linux-x86_64": [
+            "-g0",
+            "-O3",
+            "-D_FORTIFY_SOURCE=1",
+            "-DNDEBUG",
+            "-ffunction-sections",
+            "-fdata-sections",
+        ],
+    },
+)
+llvm.sysroot(
+    name = "llvm_toolchain",
+    label = "@sysroot_linux_x86_64//:sysroot",
+    targets = ["linux-x86_64"],
+)
+use_repo(llvm, "llvm_toolchain")
+
+register_toolchains("@llvm_toolchain//:all")
+
+# Tools for build scripts.
+
+# Same version as scripts/environment/install-protoc.sh.
+http_archive(
+    name = "protoc",
+    build_file_content = """
+exports_files(["bin/protoc"])
+
+filegroup(
+    name = "include",
+    srcs = glob(["include/**"]),
+    visibility = ["//visibility:public"],
+)
+""",
+    sha256 = "3a4c1e5f2516c639d3079b1586e703fc7bcfa2136d58bda24d1d54f949c315e8",
+    urls = ["https://github.com/protocolbuffers/protobuf/releases/download/v21.12/protoc-21.12-linux-x86_64.zip"],
+)
+
+http_archive(
+    name = "cmake",
+    build_file_content = """
+filegroup(
+    name = "cmake",
+    srcs = ["bin/cmake"],
+    data = glob(["share/**"]),
+    visibility = ["//visibility:public"],
+)
+""",
+    sha256 = "5a1133ff103c71eb5120e2cc3de922733e7d8a26a98ae716397e8676adb367bf",
+    strip_prefix = "cmake-3.31.6-linux-x86_64",
+    urls = ["https://github.com/Kitware/CMake/releases/download/v3.31.6/cmake-3.31.6-linux-x86_64.tar.gz"],
+)
+
+# Third-party crates.
+
+crate = use_extension("@rules_rust//crate_universe:extensions.bzl", "crate")
+
+# crate_universe resolves features with `cargo tree --workspace` and the
+# default features of every member. The release feature set also turns on
+# `rdkafka?/cmake_build` and `rdkafka?/gssapi-vendored`, which only forward
+# to rdkafka-sys and pull in sasl2-sys, krb5-src and cmake. A spec for rdkafka
+# itself is refused: it is already a manifest dependency.
+crate.spec(
+    features = [
+        "cmake_build",
+        "gssapi-vendored",
+    ],
+    package = "rdkafka-sys",
+    version = "=4.10.0",
+)
+crate.annotation(
+    crate = "rdkafka",
+    crate_features = [
+        "cmake_build",
+        "gssapi",
+        "gssapi-vendored",
+    ],
+)
+
+# rules_rust runs build scripts with NUM_JOBS=1. These scripts run `make` or
+# `cmake --build` on large C trees, so give them more jobs.
+NUM_JOBS = "8"
+
+crate.annotation(
+    build_script_env = {"NUM_JOBS": NUM_JOBS},
+    crate = "krb5-src",
+)
+crate.annotation(
+    build_script_data = [
+        "@crates__openssl-src-300.6.1-3.6.3//:Cargo.toml",
+        "@crates__openssl-src-300.6.1-3.6.3//:all_files",
+    ],
+    build_script_env = {
+        "NUM_JOBS": NUM_JOBS,
+        "OPENSSL_SRC_MANIFEST": "$(execpath @crates__openssl-src-300.6.1-3.6.3//:Cargo.toml)",
+        # From .cargo/config.toml. It keeps the build date out of libcrypto.
+        "SOURCE_DATE_EPOCH": "0",
+    },
+    crate = "openssl-sys",
+)
+crate.annotation(
+    build_script_env = {
+        "CMAKE": "$(execpath @@//bazel:cmake)",
+        "NUM_JOBS": NUM_JOBS,
+    },
+    build_script_tools = ["@@//bazel:cmake"],
+    crate = "rdkafka-sys",
+    patch_args = ["-p1"],
+    patches = ["//bazel:patches/rdkafka-sys-curl-lib-dir.patch"],
+)
+crate.annotation(
+    build_script_env = {
+        # rules_rust sets ARFLAGS="" for cc-rs. libtool only falls back to
+        # `cr` when ARFLAGS is unset, so llvm-ar gets no operation.
+        "ARFLAGS": "cr",
+        "NUM_JOBS": NUM_JOBS,
+    },
+    crate = "sasl2-sys",
+)
+crate.annotation(
+    # From .cargo/config.toml: jemalloc assumes 64K pages.
+    build_script_env = {
+        "JEMALLOC_SYS_WITH_LG_PAGE": "16",
+        "NUM_JOBS": NUM_JOBS,
+    },
+    crate = "tikv-jemalloc-sys",
+)
+# lua-src and openssl-src find their C sources with env!("CARGO_MANIFEST_DIR").
+# Under rules_rust that is the sandbox path of their own compile action, which
+# is gone when the build script of mlua-sys or openssl-sys calls them. The
+# patches read the location from an env var, and the sources become inputs of
+# the calling build script. These annotations refer to other crate
+# repositories by name, so a version bump must update them.
+SOURCE_FILES = """
+exports_files(["Cargo.toml"])
+
+filegroup(
+    name = "all_files",
+    srcs = glob(["**"]),
+    visibility = ["//visibility:public"],
+)
+"""
+
+crate.annotation(
+    additive_build_file_content = SOURCE_FILES,
+    crate = "lua-src",
+    patch_args = ["-p1"],
+    patches = ["//bazel:patches/lua-src-source-dir.patch"],
+)
+crate.annotation(
+    build_script_data = [
+        "@crates__lua-src-550.0.0//:Cargo.toml",
+        "@crates__lua-src-550.0.0//:all_files",
+    ],
+    build_script_env = {"LUA_SRC_MANIFEST": "$(execpath @crates__lua-src-550.0.0//:Cargo.toml)"},
+    crate = "mlua-sys",
+)
+crate.annotation(
+    additive_build_file_content = SOURCE_FILES,
+    crate = "openssl-src",
+    patch_args = ["-p1"],
+    # Also drops `-no-canonical-prefixes` from the flags it gives Configure.
+    patches = ["//bazel:patches/openssl-src.patch"],
+)
+
+# protoc for third-party build scripts: the same binaries that the cargo build
+# uses (the vendored one, or protoc 21.12 from the cross image).
+crate.annotation(
+    additive_build_file_content = 'exports_files(["bin/protoc"])',
+    crate = "protoc-bin-vendored-linux-x86_64",
+)
+crate.annotation(
+    build_script_env = {"PROTOC": "$(execpath @crates__protoc-bin-vendored-linux-x86_64-3.2.0//:bin/protoc)"},
+    build_script_tools = ["@crates__protoc-bin-vendored-linux-x86_64-3.2.0//:bin/protoc"],
+    crate = "databricks-zerobus-ingest-sdk",
+    patch_args = ["-p1"],
+    # The build script overwrites PROTOC with a path that is not valid here.
+    patches = ["//bazel:patches/databricks-zerobus-ingest-sdk-protoc.patch"],
+)
+crate.annotation(
+    build_script_env = {"PROTOC": "$(execpath @@//bazel:protoc)"},
+    build_script_tools = ["@@//bazel:protoc"],
+    crate = "pulsar",
+)
+crate.from_cargo(
+    name = "crates",
+    # A copy of Cargo.lock that crate_universe may rewrite: the crate.spec
+    # above adds a package to the spliced workspace. bazel/gen_build_files.py
+    # refreshes it from Cargo.lock.
+    cargo_lockfile = "//bazel:Cargo.bazel.lock",
+    host_tools = "@rust_host_tools_pinned",
+    manifests = ["//:Cargo.toml"],
+    strip_internal_dependencies_from_cargo_lockfile = True,
+    supported_platform_triples = ["x86_64-unknown-linux-gnu"],
+)
+use_repo(crate, "crates")

@@ -1,0 +1,27 @@
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -7,6 +7,11 @@
+ use std::process::Command;
+ 
+ pub fn source_dir() -> PathBuf {
++    // Under Bazel, the compile-time CARGO_MANIFEST_DIR is not valid in the
++    // build script of the crate that calls this function.
++    if let Some(manifest) = env::var_os("OPENSSL_SRC_MANIFEST") {
++        return Path::new(&manifest).parent().unwrap().join("openssl");
++    }
+     Path::new(env!("CARGO_MANIFEST_DIR")).join("openssl")
+ }
+ 
+@@ -509,6 +514,12 @@
+                     continue;
+                 }
+ 
++                // Configure rewrites `-no-X` to `no-X` and then rejects it as an
++                // unknown option. Bazel's clang toolchain passes this one.
++                if arg == "-no-canonical-prefixes" {
++                    continue;
++                }
++
+                 configure.arg(arg);
+             }
+ 

@@ -40,11 +40,17 @@ fn main() -> Result<()> {
 }
 
 fn write_static_descriptor_reference(descriptor_path: &Path, out_dir: &Path) -> Result<()> {
+    // Under Bazel the OUT_DIR path ends up relative to the execroot, which
+    // `include_bytes!` would resolve against the wrong directory. Let rustc
+    // expand OUT_DIR instead.
+    let file_name = descriptor_path
+        .file_name()
+        .expect("descriptor path has a file name")
+        .to_string_lossy();
     let include_line = format!(
         r#"/// Raw file descriptor set for the Datadog protobuf packages in this crate.
-pub static DESCRIPTOR_BYTES: &[u8] = include_bytes!(r"{}");
-"#,
-        descriptor_path.display()
+pub static DESCRIPTOR_BYTES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/{file_name}"));
+"#
     );
 
     let include_file = out_dir.join("datadog-proto.rs");

@@ -1,0 +1,5 @@
+target
+website
+node_modules
+scripts/environment/npm-tools/node_modules
+lib/vector-vrl/web-playground/public

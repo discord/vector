@@ -84,3 +84,7 @@ agents/reports/
 
 # stray rlib build artifacts
 *.rlib
+
+# Bazel
+/bazel-*
+/user.bazelrc
