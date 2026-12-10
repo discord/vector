@@ -47,6 +47,21 @@ If a crate version changes, examine the `crate.annotation` calls in
 `MODULE.bazel`. Some of them refer to a crate repository by its version, for
 example `@crates__lua-src-550.0.0`.
 
+## Publish a release
+
+The workflow `.github/workflows/bazel_release.yml` builds the binary and
+attaches it to a GitHub release. It also stores a provenance attestation.
+
+1. Tag the commit as `bazel-v<vector version>-<n>`, for example
+   `bazel-v0.61.0-1`.
+2. Push the tag.
+
+Do not use a tag that starts with `v0.` or `v1.`. Those tags start
+`release.yml`.
+
+The release has two files: `vector-<tag>-x86_64-unknown-linux-gnu.tar.gz`
+and its `.sha256` file. The archive has one file, `vector`.
+
 ## Known differences from the cargo build
 
 - `crate_universe` resolves third-party features for the full workspace with

@@ -1,0 +1,62 @@
+# Builds `vector` for x86_64-unknown-linux-gnu with Bazel (see bazel/README.md)
+# and attaches the binary to a GitHub release, with a provenance attestation.
+#
+# Tag format: bazel-v<vector version>-<n>, for example bazel-v0.61.0-1. Do not
+# use v0.* or v1.*: those tags start release.yml.
+name: Bazel release
+
+on:
+  push:
+    tags: ["bazel-v*"]
+
+permissions:
+  contents: read # Restrictive default
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    # A cold build takes about 30 minutes on 16 cores. The vector crate builds
+    # with one codegen unit and fat LTO, so it gets little faster with more
+    # cores.
+    timeout-minutes: 300
+    permissions:
+      attestations: write # Required to store the provenance attestation
+      contents: write # Required to create the release
+      id-token: write # Required to sign the provenance attestation
+    env:
+      ASSET: vector-${{ github.ref_name }}-x86_64-unknown-linux-gnu.tar.gz
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The output base needs about 40 GB. The root disk of the runner is
+      # smaller than that, /mnt is not.
+      - name: Put the Bazel output base on /mnt
+        run: |
+          sudo mkdir -p /mnt/bazel
+          sudo chown "$(id -u):$(id -g)" /mnt/bazel
+          echo "startup --output_user_root=/mnt/bazel" > user.bazelrc
+
+      # Bazelisk is on the runner image as `bazel`. It reads .bazelversion.
+      - name: Build
+        run: bazel build --config=release //:vector
+
+      - name: Package
+        run: |
+          mkdir dist
+          install -m 0755 bazel-bin/vector dist/vector
+          tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 \
+            -C dist -cf - vector | gzip -n > "$ASSET"
+          sha256sum "$ASSET" > "$ASSET.sha256"
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ env.ASSET }}
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "$ASSET" "$ASSET.sha256" \
+            --verify-tag \
+            --title "$GITHUB_REF_NAME" \
+            --notes "Bazel build of vector for x86_64-unknown-linux-gnu from ${GITHUB_SHA}."
