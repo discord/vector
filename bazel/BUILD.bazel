@@ -1,0 +1,14 @@
+# crate.annotation labels are written as-is into the crate repositories, which
+# cannot see this module's repositories. Refer to these aliases as
+# `@@//bazel:<name>` instead.
+alias(
+    name = "cmake",
+    actual = "@cmake",
+    visibility = ["//visibility:public"],
+)
+
+alias(
+    name = "protoc",
+    actual = "@protoc//:bin/protoc",
+    visibility = ["//visibility:public"],
+)
