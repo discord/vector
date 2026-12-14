@@ -49,12 +49,27 @@ example `@crates__lua-src-550.0.0`.
 
 ## Publish a release
 
-The workflow `.github/workflows/bazel_release.yml` builds the binary and
-attaches it to a GitHub release. It also stores a provenance attestation.
+The workflow `.github/workflows/bazel_release.yml` builds the binary. You
+start it by hand. Do not push a tag: the workflow creates the tag.
 
-1. Tag the commit as `bazel-v<vector version>-<n>`, for example
-   `bazel-v0.61.0-1`.
-2. Push the tag.
+To build the binary without a release:
+
+```sh
+gh workflow run bazel_release.yml --ref <branch>
+```
+
+The binary is a workflow artifact for 7 days.
+
+To publish a release, give a new tag of the form
+`bazel-v<vector version>-<n>`:
+
+```sh
+gh workflow run bazel_release.yml --ref <branch> -f tag=bazel-v0.61.0-1
+```
+
+After the build, the workflow creates the tag on the built commit. It
+attaches the binary to a GitHub release and stores a provenance attestation.
+If the build fails, the workflow creates no tag.
 
 Do not use a tag that starts with `v0.` or `v1.`. Those tags start
 `release.yml`.

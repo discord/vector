@@ -1,13 +1,23 @@
-# Builds `vector` for x86_64-unknown-linux-gnu with Bazel (see bazel/README.md)
-# and attaches the binary to a GitHub release, with a provenance attestation.
+# Builds `vector` for x86_64-unknown-linux-gnu with Bazel (see bazel/README.md).
 #
-# Tag format: bazel-v<vector version>-<n>, for example bazel-v0.61.0-1. Do not
-# use v0.* or v1.*: those tags start release.yml.
+# Start it by hand:
+#   gh workflow run bazel_release.yml --ref <branch> [-f tag=bazel-v0.61.0-1]
+# Without `tag`, the binary is only a workflow artifact and no tag is created.
+# With `tag`, the workflow also creates the tag on the built commit and attaches
+# the binary to a GitHub release, with a provenance attestation. A failed build
+# creates no tag.
+#
+# Tag format: bazel-v<vector version>-<n>. Do not use v0.* or v1.*: those tags
+# start release.yml.
 name: Bazel release
 
 on:
-  push:
-    tags: ["bazel-v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag, for example bazel-v0.61.0-1. Leave empty to build without a release.
+        required: false
+        default: ""
 
 permissions:
   contents: read # Restrictive default
@@ -21,11 +31,32 @@ jobs:
     timeout-minutes: 300
     permissions:
       attestations: write # Required to store the provenance attestation
-      contents: write # Required to create the release
+      contents: write # Required to create the tag and the release
       id-token: write # Required to sign the provenance attestation
     env:
-      ASSET: vector-${{ github.ref_name }}-x86_64-unknown-linux-gnu.tar.gz
+      # Read the input from the environment only: interpolating it into a
+      # script lets its value inject shell.
+      TAG: ${{ inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
     steps:
+      # Before the build, so a bad tag fails in seconds, not after 45 minutes.
+      - name: Check the tag
+        run: |
+          if [ -n "$TAG" ]; then
+            if ! [[ "$TAG" =~ ^bazel-v[0-9]+\.[0-9]+\.[0-9]+-[0-9]+$ ]]; then
+              echo "::error::The tag must look like bazel-v0.61.0-1, not '$TAG'."
+              exit 1
+            fi
+            if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" > /dev/null 2>&1; then
+              echo "::error::The tag $TAG already exists."
+              exit 1
+            fi
+            name="$TAG"
+          else
+            name="${GITHUB_SHA::12}"
+          fi
+          echo "ASSET=vector-$name-x86_64-unknown-linux-gnu.tar.gz" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # The output base needs about 40 GB. The root disk of the runner is
@@ -47,16 +78,25 @@ jobs:
           tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 \
             -C dist -cf - vector | gzip -n > "$ASSET"
           sha256sum "$ASSET" > "$ASSET.sha256"
+          cat "$ASSET.sha256"
 
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ env.ASSET }}
+          path: |
+            ${{ env.ASSET }}
+            ${{ env.ASSET }}.sha256
+          retention-days: 7
+
+      - if: inputs.tag != ''
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: ${{ env.ASSET }}
 
-      - name: Create the release
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Create the tag and the release
+        if: inputs.tag != ''
         run: |
-          gh release create "$GITHUB_REF_NAME" "$ASSET" "$ASSET.sha256" \
-            --verify-tag \
-            --title "$GITHUB_REF_NAME" \
+          gh release create "$TAG" "$ASSET" "$ASSET.sha256" \
+            --target "$GITHUB_SHA" \
+            --title "$TAG" \
             --notes "Bazel build of vector for x86_64-unknown-linux-gnu from ${GITHUB_SHA}."
