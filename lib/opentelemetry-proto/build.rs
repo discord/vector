@@ -58,9 +58,15 @@ fn sanitize_generated_trace_docs(out_dir: &Path) -> Result<()> {
 }
 
 fn write_static_descriptor_reference(descriptor_path: &Path, out_dir: &Path) -> Result<()> {
+    // Under Bazel the OUT_DIR path ends up relative to the execroot, which
+    // `include_bytes!` would resolve against the wrong directory. Let rustc
+    // expand OUT_DIR instead.
+    let file_name = descriptor_path
+        .file_name()
+        .expect("descriptor path has a file name")
+        .to_string_lossy();
     let include_line = format!(
-        "pub static DESCRIPTOR_BYTES: &[u8] = include_bytes!(r\"{}\");\n",
-        descriptor_path.display()
+        "pub static DESCRIPTOR_BYTES: &[u8] = include_bytes!(concat!(env!(\"OUT_DIR\"), \"/{file_name}\"));\n"
     );
 
     let include_file = out_dir.join("opentelemetry-proto.rs");

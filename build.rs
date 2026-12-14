@@ -128,11 +128,11 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
 
     // re-run if the HEAD has changed. This is only necessary for non-release and nightly builds.
+    // A sandboxed build, for example with Bazel, can run without `git` on PATH.
     #[cfg(not(feature = "nightly"))]
-    println!(
-        "cargo:rerun-if-changed={}",
-        git_path("HEAD").expect("git HEAD path detection failed")
-    );
+    if let Ok(head) = git_path("HEAD") {
+        println!("cargo:rerun-if-changed={head}");
+    }
 
     #[cfg(feature = "protobuf-build")]
     {
@@ -228,7 +228,8 @@ fn main() {
                 eprintln!("Unable to determine git short hash from rev-parse command: {e}");
             }
         })
-        .expect("git hash detection failed");
+        // Only non-release version strings show the hash.
+        .unwrap_or_default();
 
     // Gather up the constants and write them out to our build constants file.
     let mut constants = BuildConstants::new();

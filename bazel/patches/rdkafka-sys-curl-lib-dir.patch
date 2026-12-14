@@ -1,0 +1,11 @@
+--- a/build.rs
++++ b/build.rs
+@@ -258,6 +258,8 @@
+             config.cflag(format!("-L{}/lib", curl_root));
+             config.cxxflag(format!("-L{}/lib", curl_root));
+             //FIXME: Upstream should be copying this in their build.rs
++            // Bazel does not stage the empty lib/ directory of curl-sys.
++            fs::create_dir_all(format!("{}/lib", curl_root)).unwrap();
+             fs::copy(
+                 format!("{}/build/libcurl.a", curl_root),
+                 format!("{}/lib/libcurl.a", curl_root),

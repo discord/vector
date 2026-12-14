@@ -1,0 +1,15 @@
+common --enable_bzlmod
+build --incompatible_strict_action_env
+
+# Settings that match `[profile.release]` in Cargo.toml and the
+# `build-x86_64-unknown-linux-gnu` target in the Makefile.
+build:release --compilation_mode=opt
+build:release --@rules_rust//rust/settings:lto=fat
+build:release --@rules_rust//rust/settings:extra_rustc_flag=-Ccodegen-units=1
+
+# Machine-specific settings, for example `startup --output_user_root=...`.
+try-import %workspace%/user.bazelrc
+
+# Build scripts must not find libraries on the host through pkg-config. They
+# fall back to the vendored C sources, as in the release build.
+build --action_env=PKG_CONFIG=/bin/false
