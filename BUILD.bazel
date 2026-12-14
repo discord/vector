@@ -417,7 +417,7 @@ cargo_build_script(
     edition = "2024",
     pkg_name = "vector",
     proc_macro_deps = all_crate_deps(build_proc_macro = True),
-    tools = ["@protoc//:bin/protoc"],
+    tools = ["@protoc//:bin/protoc", "@protoc//:include"],
     build_script_env = {
         "CARGO_PKG_AUTHORS": "Vector Contributors <vector@datadoghq.com>",
         "CARGO_PKG_DESCRIPTION": "A lightweight and ultra-fast tool for building observability pipelines",

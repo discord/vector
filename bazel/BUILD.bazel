@@ -12,3 +12,9 @@ alias(
     actual = "@protoc//:bin/protoc",
     visibility = ["//visibility:public"],
 )
+
+alias(
+    name = "protoc_include",
+    actual = "@protoc//:include",
+    visibility = ["//visibility:public"],
+)

@@ -20,6 +20,10 @@ TARGET = "x86_64-unknown-linux-gnu"
 FEATURES = "target-x86_64-unknown-linux-gnu"
 
 PROTOC = "@protoc//:bin/protoc"
+# protoc finds the well-known types in `../include` next to its own binary.
+# Without them as inputs, that lookup only works where the sandbox symlinks
+# back into the whole repository, and fails under remote execution.
+PROTOC_INCLUDE = "@protoc//:include"
 
 # Files that build scripts read, other than build.rs itself. Paths with ".."
 # in build.rs (for example `../../proto/third-party`) need the files from the
@@ -222,7 +226,7 @@ cargo_build_script(
     edition = "{pkg['edition']}",
     pkg_name = "{pkg['name']}",
     proc_macro_deps = all_crate_deps(build_proc_macro = True),
-    tools = ["{PROTOC}"],
+    tools = ["{PROTOC}", "{PROTOC_INCLUDE}"],
     build_script_env = {starlark_dict(script_env, 4)},
     version = "{pkg['version']}",
     deps = {plus("all_crate_deps(build = True)", build_deps, 4)},

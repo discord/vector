@@ -252,13 +252,26 @@ crate.annotation(
 
 # protoc for third-party build scripts: the same binaries that the cargo build
 # uses (the vendored one, or protoc 21.12 from the cross image).
+# Each protoc needs its `include` directory as an input too: see PROTOC_INCLUDE
+# in bazel/gen_build_files.py.
 crate.annotation(
-    additive_build_file_content = 'exports_files(["bin/protoc"])',
+    additive_build_file_content = """
+exports_files(["bin/protoc"])
+
+filegroup(
+    name = "include",
+    srcs = glob(["include/**"]),
+    visibility = ["//visibility:public"],
+)
+""",
     crate = "protoc-bin-vendored-linux-x86_64",
 )
 crate.annotation(
     build_script_env = {"PROTOC": "$(execpath @crates__protoc-bin-vendored-linux-x86_64-3.2.0//:bin/protoc)"},
-    build_script_tools = ["@crates__protoc-bin-vendored-linux-x86_64-3.2.0//:bin/protoc"],
+    build_script_tools = [
+        "@crates__protoc-bin-vendored-linux-x86_64-3.2.0//:bin/protoc",
+        "@crates__protoc-bin-vendored-linux-x86_64-3.2.0//:include",
+    ],
     crate = "databricks-zerobus-ingest-sdk",
     patch_args = ["-p1"],
     # The build script overwrites PROTOC with a path that is not valid here.
@@ -266,7 +279,10 @@ crate.annotation(
 )
 crate.annotation(
     build_script_env = {"PROTOC": "$(execpath @@//bazel:protoc)"},
-    build_script_tools = ["@@//bazel:protoc"],
+    build_script_tools = [
+        "@@//bazel:protoc",
+        "@@//bazel:protoc_include",
+    ],
     crate = "pulsar",
 )
 crate.from_cargo(
